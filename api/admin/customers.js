@@ -4,11 +4,18 @@
 //   GET /api/admin/customers?clinic=192&force=1    Threease から作り直す
 //   GET /api/admin/customers?clinic=192&contacted=1            空き枠の案内を送った記録 { contacted: { customerId: [{at,date,time}] } }
 //   POST /api/admin/customers { clinic, action:'contact'|'uncontact', customerId, date, time }  記録の追加／取り消し
+//   LINE連携（Vercel Hobby の関数12個の上限のため、ここに相乗り。中身は api/_line-admin.js）:
+//     GET  ?clinic=192&line=1                 LINE の一覧・結んだお客様・送った記録・鍵の設定状態
+//     GET  ?clinic=192&talk=<userId>          その LINE とのやり取り
+//     POST { clinic, action:'line_link', userId, customers:[{id,name,code}], name }   結ぶ／解除（丸ごと置き換え）
+//     POST { clinic, action:'line_import' }   友だち全員を取り込む（認証済みアカウントのみ）
+//     POST { clinic, action:'line_send', customerId, text, kind, date, time }  結んだ LINE に送る → 連絡済みにも記録
 import { readFile, writeFile } from 'node:fs/promises';
 import { checkAuth, readJsonBody } from '../_admin-helpers.js';
 import { CLINIC_IDS, addDaysYmd, todayJst } from '../_pro.js';
 import { getCustomers } from '../_customers.js';
 import { getRedis } from '../_store.js';
+import { handleLineGet, handleLinePost } from '../_line-admin.js';
 
 // ---- 空き枠の案内を送った記録（Redis recovery:contacted:{clinic}、ローカルは .local-contacted-{clinic}.json）----
 const KEEP_DAYS = 180;
@@ -54,6 +61,14 @@ export default async function handler(req, res) {
       const body = await readJsonBody(req);
       const clinic = String(body.clinic || '');
       if (!CLINIC_IDS.has(clinic)) return res.status(400).json({ error: 'invalid clinic' });
+      if (String(body.action || '').startsWith('line_')) {
+        const r = await handleLinePost(clinic, body, { recordContact: async (cid, date, time) => {
+          const data = await getContacted(clinic);
+          (data[String(cid)] ||= []).push({ at: new Date().toISOString(), date: String(date || ''), time: String(time || '') });
+          return saveContacted(clinic, data);
+        } });
+        return res.status(r.status).json(r.body);
+      }
       const id = String(body.customerId || '');
       if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'invalid customerId' });
       const data = await getContacted(clinic);
@@ -71,6 +86,7 @@ export default async function handler(req, res) {
     const clinic = String(req.query.clinic || '');
     if (!CLINIC_IDS.has(clinic)) return res.status(400).json({ error: 'invalid clinic' });
     if (req.query.contacted === '1') return res.status(200).json({ clinic, contacted: await getContacted(clinic) });
+    if (req.query.line === '1' || req.query.talk) { const r = await handleLineGet(clinic, req.query); return res.status(r.status).json(r.body); }
 
     const r = await getCustomers(clinic, { force: req.query.force === '1', cachedOnly: req.query.cached === '1' });
     return res.status(200).json({ clinic, ...r });

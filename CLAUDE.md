@@ -49,6 +49,7 @@ npm run dev                       # http://localhost:4100 （dev-server.mjs が�
 | 離反対策リスト／離反リスト／分析ページの計算 | `admin/admin.js` の `cust` まわり（`retentionRows` / `churnRows` / `renderStats` / `renderRates` / `renderSymptoms` / `renderMonthly`）。計算はすべて画面側 |
 | 文面テンプレート・LIFF ID などの設定 | `api/admin/settings.js`（Redis `recovery:settings`） |
 | 手動ブロック | `api/_busy.js`、`api/busy.js`、`admin/admin.js` の `blk` まわり |
+| LINE連携（Webhook・友だち取り込み・手で結ぶ・1人ずつ送る） | `api/line-webhook.js`、`api/_line.js`（LINE との通信・保存 `recovery:line:*`）、`api/_line-admin.js`（入口は `api/admin/customers.js`）、`admin/admin.js` の `line` まわり（`renderLine` / `sendLineTo`） |
 | キャンペーン（限定メニュー・専用 URL） | `api/promos.js`、`api/admin/promos.js`、`api/_admin-helpers.js`、`admin/admin.js` の `renderPromos` |
 | お客様向けページ | `index.html`、`app.js`、`style.css`（旧サイトのまま。変更は最小限に） |
 
@@ -56,7 +57,7 @@ npm run dev                       # http://localhost:4100 （dev-server.mjs が�
 
 ## 制約・落とし穴
 
-- **Vercel Hobby は Serverless Function が 12 個まで**（`api/` 配下の `_` 無しファイル数）。今 11 個。増やす時は既存に相乗りさせる。cron は 2 本まで・1 日 1 回。
+- **Vercel Hobby は Serverless Function が 12 個まで**（`api/` 配下の `_` 無しファイル数）。**今 12 個で上限ちょうど**（12 個目は `api/line-webhook.js`）。新しい API は必ず既存に相乗りさせる（例: LINE連携は `api/admin/customers.js` の `line=1` / `action:'line_*'`）。cron は 2 本まで・1 日 1 回。
 - 関数の実行時間は `vercel.json` の `maxDuration`（長い処理は 300 秒を設定済み）。
 - 管理画面 API は全部 `x-admin-password` ヘッダーで認証（`api/_admin-helpers.js` の `checkAuth`）。お客様向け API（availability / courses / promos / recheck）は認証なし。
 - Threease の担当スタッフ名「スタッフ」は退職者の汎用名。担当別の数字はその分を割り引いて読む。
@@ -70,6 +71,7 @@ npm run dev                       # http://localhost:4100 （dev-server.mjs が�
 - 離反対策リスト = 最終来院 60 日未満・次回予約なし（初期）、離反リスト = 60 日以上（期間フィルター）。離反率の分母は「120 日以内に担当した人」。
 - 「新規継続率」「離反率・継続率」「症状別」「月次の数字」は分析グループ。
 - LIFF（公式LINEの中で確実に開く URL）はサイト側の準備済み。LIFF ID の作成は望月さんが「いつか」行う。
+- LINE連携（2026-10-30、マルミと同じ形・送るのは1人ずつのボタンから）。鍵 `LINE_TOKEN_RECOVERY_*` / `LINE_SECRET_RECOVERY_*` は望月さんが Vercel に入れる。AI は LINE に試し送りしない（試し送りは望月さんが自分の LINE に）。ローカルの Webhook 確認は `.env.dev.local` にダミーの secret を一時的に書き、署名つきの偽イベントを curl で送る（終わったら消す）。
 - 旧サイト（mochizuki-bn3q.vercel.app）は当面残す。キャンペーン 24 件は新サイトへ取り込み済み。
 
 困ったら `README.md` の該当節を読む。それでも分からない仕様は、推測で実装せず望月さんに聞く。

@@ -22,7 +22,7 @@
     loadCustomersCachedForHome();
   }
   let _churnBound = false;
-  function bindCustomerUiOnce() { if (_churnBound) return; _churnBound = true; bindCustomerUi(); bindBlockUi(); bindMonthlyUi(); bindLiffUi(); bindInviteUi(); }
+  function bindCustomerUiOnce() { if (_churnBound) return; _churnBound = true; bindCustomerUi(); bindBlockUi(); bindMonthlyUi(); bindLiffUi(); bindInviteUi(); bindLineUi(); }
 
   // ---- メニュー（左メニュー / スマホはピル型タブ）----
   const SECTION_KEY = 'recovery-admin-section';
@@ -31,6 +31,7 @@
     retention: { title: '離反対策リスト', help: '最終来院から60日以内の既存のお客様。次回予約が無い方に早めにご案内します。' },
     churn: { title: '離反リスト', help: '最終来院から60日以上あいていて次回予約が無いお客様。連絡する文面をその場で作れます。' },
     invite: { title: '空き枠の案内', help: '埋めたい日時を選ぶと、その時間帯に来そうなお客様が合う順に並びます。文面をコピーして送り、連絡済みを記録します。' },
+    line: { title: 'LINE連携', help: '公式LINE の友だちとお客様を結びます。結んだお客様には、空き枠の案内などから LINE で直接送れます。' },
     summary: { title: '月次まとめ', help: '月を選ぶと、その月の新規・離反・来院・担当別・離反した人・曜日×時間帯・症状が1画面で見られます。' },
     stats: { title: '新規継続率', help: '新規のお客様が何回目まで続いているか、担当スタッフごとに見ます。' },
     rates: { title: '離反率・継続率', help: '最後に担当した人ごとの離反率と、既存のお客様の継続率（次回予約の有無）。' },
@@ -53,6 +54,8 @@
     if (name === 'block') loadBlockDay();
     if (name === 'summary' && !patternLoaded(cust.clinic) && !monthly.loading) loadMonthly();
     if (name === 'invite') loadInvite();
+    if (LINE_SECTIONS.includes(name)) loadLine(cust.clinic);
+    if (name === 'line') renderLine();
     if (name === 'monthly') loadMonthly();
   }
 
@@ -167,7 +170,7 @@
 前回（{last}）から{elapsed}日ほど経ちましたが、その後お身体はいかがですか？
 気になることがあればいつでもご連絡ください。ご予約はこちらから → {url}` },
   ];
-  const LIST_SECTIONS = ['retention', 'churn', 'stats', 'rates', 'symptoms', 'summary', 'invite'];
+  const LIST_SECTIONS = ['retention', 'churn', 'stats', 'rates', 'symptoms', 'summary', 'invite', 'line'];
 
   const cust = {
     clinic: '192', data: {}, loading: {}, templates: null, selected: null, templateId: null,
@@ -317,6 +320,7 @@
     if (currentSection() === 'monthly') renderMonthly();
     if (currentSection() === 'summary') renderSummary();
     if (currentSection() === 'invite') renderInviteList();
+    if (currentSection() === 'line') renderLine();
   }
 
   function renderList(kind, rows, isHot) {
@@ -332,7 +336,7 @@
       if (isHot(r)) cls.push('is-soon');
       const next = r.next ? `次回予約 <b>${fmtMD(r.next)}</b>` : '<span class="no-next">次回予約なし</span>';
       html += `<div class="${cls.join(' ')}" data-id="${r.id}">
-        <div class="churn-name">${escapeHtml(r.name || '(名前なし)')} 様 <small>カルテ ${escapeHtml(r.code || '-')}</small></div>
+        <div class="churn-name">${escapeHtml(r.name || '(名前なし)')} 様 <small>カルテ ${escapeHtml(r.code || '-')}</small> ${lineTagHtml(r.id)}</div>
         <button type="button" class="admin-btn-mini" data-compose="${r.id}">文面を作る</button>
         <div class="churn-meta">最終来院 <b>${fmtMD(r.last)}</b>（<span class="elapsed">${r.elapsed}日</span> 経過）／ ${next} ／ 来院 <b>${r.count}</b> 回${r.ls ? ` ／ 担当 ${escapeHtml(r.ls)}` : ''}${r.first ? ` ／ 初回 ${fmtMD(r.first)}${r.fs ? `（${escapeHtml(r.fs)}）` : ''}` : ''}${r.sym && r.sym.length ? `<br>症状: ${escapeHtml(r.sym.join('・'))}` : ''}${patternHtml(r)}</div>
       </div>`;
@@ -553,10 +557,11 @@
     if (!cust.templateId || !templates.some((t) => t.id === cust.templateId)) cust.templateId = kind === 'retention' && templates.some((t) => t.id === 'nextvisit') ? 'nextvisit' : templates[0].id;
     renderTemplateChips();
     applyTemplate();
+    updateComposeLineButton();
     renderCustomerViews();
     if (window.innerWidth < 1000) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  function closeCompose() { cust.selected = null; const p = $('compose-panel'); if (p) p.hidden = true; document.querySelectorAll('.churn-layout').forEach((l) => l.classList.remove('has-compose')); }
+  function closeCompose() { cust.selected = null; const p = $('compose-panel'); if (p) p.hidden = true; updateComposeLineButton(); document.querySelectorAll('.churn-layout').forEach((l) => l.classList.remove('has-compose')); }
   function renderTemplateChips() {
     const wrap = $('compose-templates');
     wrap.innerHTML = getTemplates().map((t) => `<button type="button" data-tpl="${escapeHtml(t.id)}" class="${t.id === cust.templateId ? 'is-active' : ''}">${escapeHtml(t.name)}</button>`).join('');
@@ -574,7 +579,7 @@
   }
 
   function bindCustomerUi() {
-    document.querySelectorAll('.clinic-tab').forEach((b) => b.addEventListener('click', () => { closeCompose(); loadCustomers(b.dataset.clinic).then(() => { if (currentSection() === 'monthly') loadMonthly(); if (currentSection() === 'invite') loadInvite(); }); }));
+    document.querySelectorAll('.clinic-tab').forEach((b) => b.addEventListener('click', () => { closeCompose(); loadCustomers(b.dataset.clinic).then(() => { if (currentSection() === 'monthly') loadMonthly(); if (currentSection() === 'invite') loadInvite(); }); if (LINE_SECTIONS.includes(currentSection())) { line.picking = null; line.talk = null; loadLine(b.dataset.clinic); } }));
     document.querySelectorAll('.cust-refresh').forEach((b) => b.addEventListener('click', () => loadCustomers(cust.clinic, { force: true })));
     document.querySelectorAll('.filter-group').forEach((g) => {
       g.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
@@ -1126,9 +1131,9 @@
       const kind = r.elapsed >= 60 ? `<span class="tag tag-churn">離反 ${r.elapsed}日</span>` : `<span class="tag tag-exist">既存 ${r.elapsed}日</span>`;
       const lc = r.lc ? `<span class="contacted-mark">連絡済 ${fmtMD(r.lc.at.slice(0, 10))}${r.lc.date ? `（${fmtMD(r.lc.date)} ${escapeHtml(r.lc.time)} の案内）` : ''}</span>` : '';
       html += `<div class="${cls.join(' ')}" data-id="${r.id}">
-        <div class="churn-name">${escapeHtml(r.name || '(名前なし)')} 様 <small>カルテ ${escapeHtml(r.code || '-')}</small> ${kind}${r.mainBand ? `<span class="tag tag-main">${b.name}が多い</span>` : ''}</div>
+        <div class="churn-name">${escapeHtml(r.name || '(名前なし)')} 様 <small>カルテ ${escapeHtml(r.code || '-')}</small> ${kind}${lineTagHtml(r.id)}${r.mainBand ? `<span class="tag tag-main">${b.name}が多い</span>` : ''}</div>
         <div class="inv-actions">
-          <button type="button" class="admin-btn-mini primary-mini" data-contact="${r.id}">コピーして連絡済みに</button>
+          ${lineSendable(r.id) ? `<button type="button" class="admin-btn-mini primary-mini" data-line-send="${r.id}">LINE で送る</button><button type="button" class="admin-btn-mini" data-contact="${r.id}">コピーして連絡済みに</button>` : `<button type="button" class="admin-btn-mini primary-mini" data-contact="${r.id}">コピーして連絡済みに</button>`}
           ${r.lc ? `<button type="button" class="admin-btn-mini" data-uncontact="${r.id}">取り消す</button>` : ''}
         </div>
         <div class="churn-meta">最終来院 <b>${fmtMD(r.last)}</b>${r.ls ? `（${escapeHtml(r.ls)}）` : ''} ／ ${r.next ? `次回予約 <b>${fmtMD(r.next)}</b>` : '<span class="no-next">次回予約なし</span>'} ／ 来院 <b>${r.count}</b> 回${r.sym && r.sym.length ? ` ／ ${escapeHtml(r.sym.join('・'))}` : ''}<br><span class="pattern">${escapeHtml(r.why.join('・'))}</span>${lc ? `<br>${lc}` : ''}</div>
@@ -1138,8 +1143,19 @@
     list.innerHTML = html;
     list.querySelectorAll('button[data-contact]').forEach((x) => x.addEventListener('click', () => markContacted(x.dataset.contact, true)));
     list.querySelectorAll('button[data-uncontact]').forEach((x) => x.addEventListener('click', () => markContacted(x.dataset.uncontact, false)));
+    list.querySelectorAll('button[data-line-send]').forEach((x) => x.addEventListener('click', () => sendInviteLine(rows.find((r) => String(r.id) === x.dataset.lineSend))));
     list.querySelectorAll('button.pattern-load').forEach((x) => x.addEventListener('click', () => loadMonthly()));
     renderInviteResults();
+  }
+
+  // 空き枠の案内を LINE で送る → 送れたら「連絡済み」にも自動で入る（サーバー側で記録）
+  async function sendInviteLine(person) {
+    if (!person) return;
+    const d = await sendLineTo(person, $('inv-text').value, { kind: 'invite', contact: true, date: inv.date, time: bandInfo(inv.band).name });
+    if (!d) return;
+    if (d.contacted) inv.contacted = d.contacted; else await loadContacted();
+    const info = $('inv-info'); info.textContent = `${person.name} 様に LINE で送り、連絡済みにしました。`; info.hidden = false; setTimeout(() => { info.hidden = true; }, 3000);
+    renderInviteList();
   }
 
   async function markContacted(id, on) {
@@ -1213,8 +1229,272 @@
     });
   }
 
+  // ---- LINE連携（ミツカル「マルミ」の LINE連携を院ごとに写したもの）----
+  //   LINE の一覧は Webhook（友だち追加・メッセージ）と「友だち一覧を取り込む」で増える。お客様と手で結ぶ
+  //   API はすべて /api/admin/customers に相乗り（?line=1 / action:'line_*'）。お客様は保存済みのお客様データから探す
+  const LINE_SECTIONS = ['line', 'invite', 'retention', 'churn', 'stats', 'summary'];
+  const line = { data: {}, loading: {}, mode: 'customer', q: '', onlyUnlinked: true, onlyMessaged: true, picking: null, pickQ: '', talk: null, talkMsgs: null, sending: false };
+  const LINE_SHOW_MAX = 200;
+  const toHira = (s) => String(s || '').normalize('NFKC').replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s　]/g, '').toLowerCase();
+  function fmtDT(iso) { if (!iso) return ''; const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+
+  async function loadLine(clinic, { force = false } = {}) {
+    clinic = clinic || cust.clinic;
+    if (line.data[clinic] && !force) { afterLineLoad(); return; }
+    if (line.loading[clinic]) return;
+    line.loading[clinic] = true;
+    try {
+      const r = await apiFetch(`/api/admin/customers?clinic=${clinic}&line=1`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'error');
+      line.data[clinic] = d;
+    } catch (e) {
+      if (e && e.message !== 'unauthorized') line.data[clinic] = { error: (e && e.message) || String(e), users: [], sent: {}, status: {} };
+    } finally { line.loading[clinic] = false; afterLineLoad(); }
+  }
+  function afterLineLoad() {
+    const s = currentSection();
+    if (s === 'line') renderLine();
+    else if (s === 'invite') renderInviteList();
+    else if (s === 'retention' || s === 'churn') renderCustomerViews();
+    if (cust.selected) updateComposeLineButton();
+  }
+  // お客様 ID → 結んだ LINE（[{ userId, name, followed }]）
+  function lineUsersOf(customerId) {
+    const d = line.data[cust.clinic];
+    if (!d || !d.users) return [];
+    return d.users.filter((u) => u.customers.some((c) => c.id === Number(customerId)));
+  }
+  function lineSendable(customerId) { return lineUsersOf(customerId).some((u) => u.followed !== false); }
+  function lastLineSent(customerId) { const d = line.data[cust.clinic]; const l = d && d.sent ? d.sent[String(customerId)] : null; return l && l.length ? l[0] : null; }
+  function lineTagHtml(customerId) {
+    const us = lineUsersOf(customerId);
+    if (!us.length) return '';
+    const s = lastLineSent(customerId);
+    return `<span class="tag tag-line" title="LINE: ${escapeHtml(us.map((u) => u.name || '（表示名なし）').join('・'))}">LINE${s ? ` 送信 ${fmtMD(s.at.slice(0, 10))}` : ''}</span>`;
+  }
+
+  // 1人に送る（送る前に確認）。opts: { kind, contact, date, time }
+  async function sendLineTo(person, text, opts = {}) {
+    if (line.sending) return null;
+    const us = lineUsersOf(person.id).filter((u) => u.followed !== false);
+    if (!us.length) { alert('このお客様は LINE と結びついていないか、ブロック中です。'); return null; }
+    if (!String(text || '').trim()) { alert('文面が空です。'); return null; }
+    const names = us.map((u) => `「${u.name || '表示名なし'}」`).join('と');
+    const head = String(text).trim().split('\n').slice(0, 3).join('\n');
+    if (!confirm(`${person.name || ''} 様の LINE ${names} に、この文面を送ります。\n（1通として数えます。取り消しはできません）\n\n${head}${String(text).trim().split('\n').length > 3 ? '\n…' : ''}\n\n送りますか？`)) return null;
+    line.sending = true;
+    try {
+      const r = await apiFetch('/api/admin/customers', { method: 'POST', body: { clinic: cust.clinic, action: 'line_send', customerId: person.id, text, kind: opts.kind || '', contact: !!opts.contact, date: opts.date || '', time: opts.time || '' } });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || '送れませんでした');
+      const ld = line.data[cust.clinic];
+      if (ld) { ld.sent = ld.sent || {}; ld.sent[String(person.id)] = [{ at: d.at, kind: opts.kind || '' }, ...(ld.sent[String(person.id)] || [])]; }
+      return d;
+    } catch (e) { alert('LINE で送れませんでした: ' + ((e && e.message) || e)); return null; }
+    finally { line.sending = false; }
+  }
+
+  function renderLineConfig() {
+    const box = $('line-config');
+    if (!box) return;
+    const d = line.data[cust.clinic];
+    const st = (d && d.status) || {};
+    const hook = `${location.origin}/api/line-webhook?clinic=${cust.clinic}`;
+    const missing = [!st.token && st.tokenEnv, !st.secret && st.secretEnv].filter(Boolean);
+    const stops = [!st.token && '友だちの取り込み・LINE で送る・表示名の取得', !st.secret && 'Webhook（友だち追加・メッセージの受け取り）'].filter(Boolean).join('、');
+    box.innerHTML = `${d && d.error ? `<p class="admin-error">LINE の一覧を読めませんでした: ${escapeHtml(d.error)}</p>` : ''}
+      ${d && !d.error && missing.length ? `<p class="admin-error">LINE の鍵が未設定です（${missing.map((x) => `<code class="admin-code">${escapeHtml(x)}</code>`).join('・')}）。Vercel の環境変数に入れるまで、${stops} は動きません。</p>` : ''}
+      <p class="admin-help line-hook">Webhook URL（${escapeHtml(CLINICS[cust.clinic].name)}の LINE Official Account Manager → 設定 → Messaging API に入れる）: <code class="admin-code">${escapeHtml(hook)}</code> <button type="button" class="admin-btn-mini" id="line-hook-copy">コピー</button></p>`;
+    $('line-hook-copy').addEventListener('click', async () => { const ok = await copyToClipboard(hook); showLineInfo(ok ? 'Webhook URL をコピーしました。' : 'コピーできませんでした。'); });
+  }
+  function showLineInfo(text, ms = 3000) { const el = $('line-info'); if (!el) return; el.textContent = text; el.hidden = false; clearTimeout(showLineInfo._t); showLineInfo._t = setTimeout(() => { el.hidden = true; }, ms); }
+
+  function renderLine() {
+    renderLineConfig();
+    const list = $('line-list');
+    if (!list) return;
+    const d = line.data[cust.clinic];
+    document.querySelectorAll('#line-mode button').forEach((b) => b.classList.toggle('is-active', b.dataset.value === line.mode));
+    $('line-q').placeholder = line.mode === 'customer' ? 'お名前・ふりがな・カルテ番号で探す' : '表示名・最後の文・お名前・カルテ番号で探す';
+    $('line-only-messaged-wrap').hidden = line.mode !== 'line';
+    if (!d) { list.innerHTML = '<p class="admin-help">LINE の一覧を読み込み中…</p>'; return; }
+    const users = d.users || [];
+    $('line-count').textContent = `LINE ${users.length.toLocaleString()}件・結んだ LINE ${users.filter((u) => u.customers.length).length}件`;
+    $('line-import').disabled = !(d.status && d.status.token);
+    if (line.mode === 'customer') renderLineByCustomer(list, users); else renderLineByLine(list, users);
+  }
+
+  // お客様から結ぶ: 保存済みのお客様（最終来院が近い順）→「LINEを選ぶ」
+  function renderLineByCustomer(list, users) {
+    const cd = cust.data[cust.clinic];
+    if (!cd || cd.error) { list.innerHTML = cd && cd.error ? `<p class="admin-error">お客様データを読めませんでした: ${escapeHtml(cd.error)}</p>` : '<p class="admin-help">お客様データを読み込み中…</p>'; return; }
+    const k = toHira(line.q);
+    const rows = rowsWithElapsed(cd).filter((r) => {
+      if (line.onlyUnlinked && lineUsersOf(r.id).length) return false;
+      if (!k) return true;
+      return toHira(r.name).includes(k) || toHira(r.kana).includes(k) || String(r.code || '').includes(k);
+    });
+    let html = `<p class="churn-summary">${cd.rows.length.toLocaleString()}人中 <b>${rows.length.toLocaleString()}</b> 人（最終来院が近い順${rows.length > LINE_SHOW_MAX ? `・先頭 ${LINE_SHOW_MAX} 人を表示。名前で絞ってください` : ''}）</p>`;
+    for (const r of rows.slice(0, LINE_SHOW_MAX)) {
+      const linked = lineUsersOf(r.id);
+      html += `<div class="churn-row line-row" data-id="${r.id}">
+        <div class="churn-name">${escapeHtml(r.name || '(名前なし)')} 様 <small>カルテ ${escapeHtml(r.code || '-')}</small></div>
+        <button type="button" class="admin-btn-mini primary-mini" data-pick-line="${r.id}">${linked.length ? '＋ 別の LINE' : 'LINEを選ぶ'}</button>
+        <div class="churn-meta">最終来院 <b>${fmtMD(r.last)}</b>（${r.elapsed}日前）／ 来院 <b>${r.count}</b> 回
+          <div class="line-links">${linked.length ? linked.map((u) => `<span class="line-chip">LINE: ${escapeHtml(u.name || '（表示名なし）')}${u.followed === false ? '（ブロック中）' : ''}<button type="button" data-unlink="${escapeHtml(u.userId)}" data-cid="${r.id}" aria-label="外す" title="結びを外す">×</button></span>`).join('') : '<span class="line-none">LINE 未連携</span>'}</div>
+          ${line.picking === `c:${r.id}` ? '<div class="line-picker"><div class="line-toolbar"><input type="search" class="line-pick-q" placeholder="LINE の表示名・最後の文で探す" autocomplete="off"><button type="button" class="admin-btn-mini line-pick-close">閉じる</button></div><div class="line-choices"></div></div>' : ''}
+        </div>
+      </div>`;
+    }
+    if (!rows.length) html += '<div class="churn-empty">該当するお客様はいません</div>';
+    list.innerHTML = html;
+    list.querySelectorAll('[data-pick-line]').forEach((b) => b.addEventListener('click', () => { line.picking = `c:${b.dataset.pickLine}`; line.pickQ = ''; renderLine(); focusPicker(); }));
+    bindUnlinkButtons(list);
+    bindPicker(list, users);
+  }
+
+  // LINE の一覧: 表示名・最後の文・最終日時・結んだお客様 →「お客様を選ぶ」
+  function renderLineByLine(list, users) {
+    const k = toHira(line.q);
+    const rows = users.filter((u) => {
+      if (line.onlyUnlinked && u.customers.length) return false;
+      if (line.onlyMessaged && !k && !u.lastText && !u.customers.length) return false;
+      if (!k) return true;
+      return toHira(u.name).includes(k) || toHira(u.lastText).includes(k) || u.customers.some((c) => toHira(c.name).includes(k) || String(c.code).includes(k));
+    });
+    let html = `<p class="churn-summary"><b>${rows.length.toLocaleString()}</b> 件（新しく動いた順${rows.length > LINE_SHOW_MAX ? `・先頭 ${LINE_SHOW_MAX} 件を表示` : ''}）</p>`;
+    if (!users.length) html += '<div class="churn-empty">まだ LINE がありません。Webhook を設定すると友だち追加・メッセージがあった LINE から順に並びます。「友だち一覧を取り込む」で今の友だちをまとめて入れられます。</div>';
+    for (const u of rows.slice(0, LINE_SHOW_MAX)) {
+      const cls = ['churn-row', 'line-row'];
+      if (u.customers.length) cls.push('is-linked');
+      html += `<div class="${cls.join(' ')}">
+        <div class="churn-name">${escapeHtml(u.name || '（表示名なし）')}${u.followed === false ? ' <span class="tag tag-churn">ブロック中</span>' : ''}</div>
+        <div class="inv-actions">
+          <button type="button" class="admin-btn-mini primary-mini" data-pick-cust="${escapeHtml(u.userId)}">${u.customers.length ? '＋ お客様' : 'お客様を選ぶ'}</button>
+          <button type="button" class="admin-btn-mini" data-talk="${escapeHtml(u.userId)}">${line.talk === u.userId ? 'やり取りを閉じる' : 'やり取り'}</button>
+        </div>
+        <div class="churn-meta">${u.lastAt ? `最終 ${fmtDT(u.lastAt)}` : ''}${u.lastText ? `「${escapeHtml(u.lastText)}」` : ''}${!u.lastAt && !u.lastText ? '<span class="muted">メッセージなし</span>' : ''}
+          <div class="line-links">${u.customers.length ? u.customers.map((c) => `<span class="line-chip">${escapeHtml(c.name || '')} 様（カルテ ${escapeHtml(c.code || '-')}）<button type="button" data-unlink="${escapeHtml(u.userId)}" data-cid="${c.id}" aria-label="外す" title="結びを外す">×</button></span>`).join('') : '<span class="line-none">未連携</span>'}</div>
+          ${line.picking === `u:${u.userId}` ? '<div class="line-picker"><div class="line-toolbar"><input type="search" class="line-pick-q" placeholder="お名前・ふりがな・カルテ番号で探す" autocomplete="off"><button type="button" class="admin-btn-mini line-pick-close">閉じる</button></div><div class="line-choices"></div></div>' : ''}
+          ${line.talk === u.userId ? `<div class="line-talk">${line.talkMsgs == null ? '<p class="admin-help">読み込み中…</p>' : line.talkMsgs.length ? line.talkMsgs.map((m) => `<div class="line-msg ${m.dir}"><small>${fmtDT(m.at)} ${m.dir === 'out' ? '送信' : '受信'}</small>${escapeHtml(m.text)}</div>`).join('') : '<p class="admin-help">記録されたやり取りはありません（Webhook で受けた分と、ここから送った分だけ残ります）</p>'}</div>` : ''}
+        </div>
+      </div>`;
+    }
+    list.innerHTML = html;
+    list.querySelectorAll('[data-pick-cust]').forEach((b) => b.addEventListener('click', () => { line.picking = `u:${b.dataset.pickCust}`; line.pickQ = ''; renderLine(); focusPicker(); }));
+    list.querySelectorAll('[data-talk]').forEach((b) => b.addEventListener('click', () => openTalk(b.dataset.talk)));
+    bindUnlinkButtons(list);
+    bindPicker(list, users);
+  }
+
+  async function openTalk(userId) {
+    if (line.talk === userId) { line.talk = null; renderLine(); return; }
+    line.talk = userId; line.talkMsgs = null; renderLine();
+    try {
+      const r = await apiFetch(`/api/admin/customers?clinic=${cust.clinic}&talk=${encodeURIComponent(userId)}`);
+      const d = await r.json();
+      line.talkMsgs = r.ok ? (d.messages || []) : [];
+    } catch { line.talkMsgs = []; }
+    if (line.talk === userId) renderLine();
+  }
+  function focusPicker() { const el = document.querySelector('#line-list .line-pick-q'); if (el) el.focus(); }
+
+  // 選ぶ欄（候補だけを描き直して、入力欄のフォーカスを保つ）
+  function bindPicker(list, users) {
+    const box = list.querySelector('.line-picker');
+    if (!box) return;
+    const input = box.querySelector('.line-pick-q');
+    const out = box.querySelector('.line-choices');
+    box.querySelector('.line-pick-close').addEventListener('click', () => { line.picking = null; renderLine(); });
+    const draw = () => {
+      const k = toHira(line.pickQ);
+      if (line.picking.startsWith('c:')) {
+        const cid = Number(line.picking.slice(2));
+        const cands = users.filter((u) => !k || toHira(u.name).includes(k) || toHira(u.lastText).includes(k)).slice(0, 30);
+        out.innerHTML = cands.length ? cands.map((u) => `<button type="button" data-choose-user="${escapeHtml(u.userId)}"${u.customers.some((c) => c.id === cid) ? ' disabled' : ''}><b>${escapeHtml(u.name || '（表示名なし）')}</b><small>${u.lastAt ? fmtDT(u.lastAt) : ''}${u.lastText ? `「${escapeHtml(u.lastText.slice(0, 24))}」` : ''}${u.customers.length ? `　結び済み: ${escapeHtml(u.customers.map((c) => c.name || c.code).join('・'))}` : ''}${u.followed === false ? '　ブロック中' : ''}</small></button>`).join('') : '<p class="admin-help">該当する LINE がありません</p>';
+        out.querySelectorAll('[data-choose-user]').forEach((b) => b.addEventListener('click', () => {
+          const u = users.find((x) => x.userId === b.dataset.chooseUser);
+          const r = (cust.data[cust.clinic].rows || []).find((x) => x.id === cid);
+          if (u && r) saveLink(u, [...u.customers, { id: r.id, name: r.name, code: r.code }]);
+        }));
+      } else {
+        const userId = line.picking.slice(2);
+        const u = users.find((x) => x.userId === userId);
+        const cd = cust.data[cust.clinic];
+        if (!cd || cd.error) { out.innerHTML = '<p class="admin-help">お客様データを読み込み中…</p>'; return; }
+        const cands = k ? cd.rows.filter((r) => toHira(r.name).includes(k) || toHira(r.kana).includes(k) || String(r.code || '').includes(k)).slice(0, 30) : [];
+        out.innerHTML = !k ? '<p class="admin-help">お名前・ふりがな・カルテ番号を入れてください（最終来院 400 日以内の方から探します）</p>'
+          : cands.length ? cands.map((r) => `<button type="button" data-choose-cust="${r.id}"${u && u.customers.some((c) => c.id === r.id) ? ' disabled' : ''}><b>${escapeHtml(r.name)} 様</b><small>カルテ ${escapeHtml(r.code || '-')}・最終来院 ${fmtMD(r.last)}${lineUsersOf(r.id).length ? '・別の LINE と結び済み' : ''}</small></button>`).join('') : '<p class="admin-help">該当するお客様がいません</p>';
+        out.querySelectorAll('[data-choose-cust]').forEach((b) => b.addEventListener('click', () => {
+          const r = cd.rows.find((x) => String(x.id) === b.dataset.chooseCust);
+          if (u && r) saveLink(u, [...u.customers, { id: r.id, name: r.name, code: r.code }]);
+        }));
+      }
+    };
+    input.value = line.pickQ;
+    input.addEventListener('input', () => { line.pickQ = input.value; draw(); });
+    draw();
+  }
+  function bindUnlinkButtons(list) {
+    list.querySelectorAll('[data-unlink]').forEach((b) => b.addEventListener('click', () => {
+      const users = (line.data[cust.clinic] || {}).users || [];
+      const u = users.find((x) => x.userId === b.dataset.unlink);
+      if (!u) return;
+      const c = u.customers.find((x) => String(x.id) === b.dataset.cid);
+      if (!confirm(`LINE「${u.name || '表示名なし'}」と ${c ? c.name : ''} 様の結びを外しますか？`)) return;
+      saveLink(u, u.customers.filter((x) => String(x.id) !== b.dataset.cid));
+    }));
+  }
+  async function saveLink(u, customers) {
+    try {
+      const r = await apiFetch('/api/admin/customers', { method: 'POST', body: { clinic: cust.clinic, action: 'line_link', userId: u.userId, customers, name: u.name || '' } });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || '保存に失敗');
+      u.customers = d.customers || [];
+      line.picking = null;
+      showLineInfo('保存しました。');
+    } catch (e) { alert('保存できませんでした: ' + ((e && e.message) || e)); }
+    renderLine();
+  }
+
+  function bindLineUi() {
+    if (!$('line-list')) return;
+    document.querySelectorAll('#line-mode button').forEach((b) => b.addEventListener('click', () => { line.mode = b.dataset.value; line.picking = null; line.talk = null; renderLine(); }));
+    $('line-q').addEventListener('input', (e) => { line.q = e.target.value; line.picking = null; renderLine(); });
+    $('line-only-unlinked').addEventListener('change', (e) => { line.onlyUnlinked = e.target.checked; renderLine(); });
+    $('line-only-messaged').addEventListener('change', (e) => { line.onlyMessaged = e.target.checked; renderLine(); });
+    $('line-reload').addEventListener('click', () => loadLine(cust.clinic, { force: true }));
+    $('line-import').addEventListener('click', async () => {
+      if (!confirm('公式LINE の友だち全員を LINE の一覧に取り込みます（約1,000人で1〜2分。送信はしません）。よろしいですか？')) return;
+      const btn = $('line-import'); btn.disabled = true; btn.textContent = '取り込み中…';
+      try {
+        const r = await apiFetch('/api/admin/customers', { method: 'POST', body: { clinic: cust.clinic, action: 'line_import' } });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || '取り込めませんでした');
+        showLineInfo(`友だち ${d.total.toLocaleString()} 人のうち、新しく ${d.added.toLocaleString()} 人を取り込みました。`, 6000);
+        await loadLine(cust.clinic, { force: true });
+      } catch (e) { showLineInfo((e && e.message) || String(e), 10000); }
+      finally { btn.textContent = '友だち一覧を取り込む'; btn.disabled = false; renderLine(); }
+    });
+    $('compose-line').addEventListener('click', async () => {
+      const p = cust.selected;
+      if (!p) return;
+      const d = await sendLineTo(p, $('compose-text').value, { kind: currentSection() });
+      if (!d) return;
+      const info = $('compose-info'); info.textContent = 'LINE で送りました。'; info.hidden = false; setTimeout(() => { info.hidden = true; }, 3000);
+      renderCustomerViews();
+    });
+  }
+  function updateComposeLineButton() {
+    const b = $('compose-line');
+    if (!b) return;
+    const p = cust.selected;
+    b.hidden = !(p && lineSendable(p.id));
+  }
+
   // ---- 手動ブロック ----
-  const blk = { clinic: '192', date: '', data: null, loading: false, saving: false };
+  const blk ={ clinic: '192', date: '', data: null, loading: false, saving: false };
   function todayYmd() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
 
   async function loadBlockDay(clinic, date) {

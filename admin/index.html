@@ -41,6 +41,7 @@
         <button type="button" class="nav-item" data-section="retention"><span class="nav-icon">🗓️</span>離反対策リスト</button>
         <button type="button" class="nav-item" data-section="churn"><span class="nav-icon">📋</span>離反リスト</button>
         <button type="button" class="nav-item" data-section="invite"><span class="nav-icon">📣</span>空き枠の案内</button>
+        <button type="button" class="nav-item" data-section="line"><span class="nav-icon">💬</span>LINE連携</button>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">分析</div>
@@ -211,6 +212,7 @@
               <textarea id="compose-text" rows="12"></textarea>
               <div class="compose-actions">
                 <button type="button" class="primary compose-copy" id="compose-copy">文面をコピー</button>
+                <button type="button" class="admin-btn-mini primary-mini" id="compose-line" hidden>LINE で送る</button>
                 <button type="button" class="admin-btn-mini" id="compose-edit-toggle">テンプレートを編集</button>
               </div>
               <p class="admin-info" id="compose-info" hidden></p>
@@ -300,6 +302,41 @@
         <div class="stats-block">
           <h3>④ 案内した結果 <small>直近90日に連絡した人が、その後予約を入れたか</small></h3>
           <div id="inv-results"><p class="admin-help">—</p></div>
+        </div>
+      </section>
+
+      <!-- LINE連携 -->
+      <section class="admin-section" data-section="line" hidden>
+        <div class="churn-toolbar">
+          <div class="clinic-tabs" role="tablist">
+            <button type="button" class="clinic-tab" data-clinic="192">長泉三島院</button>
+            <button type="button" class="clinic-tab" data-clinic="193">裾野長泉院</button>
+          </div>
+          <div class="churn-status">
+            <span class="cust-status-text">—</span>
+            <button type="button" class="admin-btn-mini cust-refresh">Threease から読み直す</button>
+          </div>
+        </div>
+        <p class="admin-help">公式LINE の友だち（表示名）と、Threease のお客様（カルテ）を手で結びます。結んだお客様には「空き枠の案内」などから文面を LINE で直接送れます（1人ずつ・送る前に確認あり）。保存するのは LINE の内部ID・表示名・最後の文と、結んだお客様の名前・カルテ番号だけです。</p>
+        <div id="line-config"></div>
+
+        <div class="stats-block">
+          <div class="filter-row">
+            <div class="filter-group" id="line-mode">
+              <button type="button" data-value="customer" class="is-active">お客様から結ぶ</button>
+              <button type="button" data-value="line">LINE の一覧</button>
+            </div>
+            <button type="button" class="admin-btn-mini" id="line-reload">更新</button>
+            <button type="button" class="admin-btn-mini" id="line-import" title="認証済みアカウントで使えます">友だち一覧を取り込む</button>
+            <span class="admin-help line-count" id="line-count"></span>
+          </div>
+          <p class="admin-info" id="line-info" hidden></p>
+          <div class="line-toolbar">
+            <input type="search" id="line-q" placeholder="お名前・ふりがな・カルテ番号で探す" autocomplete="off">
+            <label class="line-check"><input type="checkbox" id="line-only-unlinked" checked> 結んでいない人だけ</label>
+            <label class="line-check" id="line-only-messaged-wrap" hidden><input type="checkbox" id="line-only-messaged" checked> メッセージか結びのある LINE だけ（取り込んだ友だちは探した時だけ出す）</label>
+          </div>
+          <div id="line-list" class="churn-list"><p class="admin-help">読み込み中…</p></div>
         </div>
       </section>
 
