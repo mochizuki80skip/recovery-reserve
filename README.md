@@ -145,7 +145,7 @@ Threease のお客様一覧 API（初回来院日・初回担当・最終来院�
 - **1人ずつ送る**: 空き枠の案内の一覧で LINE と結んだ人に「LINE で送る」（今の文面をそのまま push。送る前に確認。送ると `recovery:contacted:{clinic}` に連絡済みとして入る）。離反対策リスト・離反リスト・新規継続率・月次まとめの「文面を作る」にも「LINE で送る」が出る（こちらは連絡済みには入れない）。送った記録は行の「LINE 送信 m/d」タグ。ブロック中の LINE には送らない。1 通ずつ公式LINE の月の通数に数える
 - **API**（関数の数を増やさないため `api/admin/customers.js` に相乗り）: GET `?clinic=&line=1`（一覧・送った記録・鍵の設定状態）、GET `?clinic=&talk=<userId>`（やり取り）、POST `action: line_link | line_import | line_send`。中身は `api/_line-admin.js`、LINE との通信と保存は `api/_line.js`
 - **保存先**（Redis）: `recovery:line:users:{clinic}`（userId → 表示名・最後の文など）、`recovery:line:links:{clinic}`（userId → 結んだお客様）、`recovery:line:sent:{clinic}`（お客様 → 送った記録 20 件）、`recovery:line:msgs:{clinic}:{userId}`（やり取り 100 件・180 日）。ローカル（Redis なし）は `.local-line-{clinic}.json`
-- 推測だが、API で送った文は LINE のチャット画面に出ない可能性がある。送ったかどうかは管理画面の記録で見る
+- API で送った文も公式LINE のチャット画面に出る（2026-10-30 社長の試し送りで確認）。管理画面の「やり取り」と「LINE 送信」の印にも残る
 - 鍵が未設定の院は、画面の上に未設定の名前を出し、取り込み・送信は「未設定」で止まる（落ちない）
 
 ## ローカル動作確認
