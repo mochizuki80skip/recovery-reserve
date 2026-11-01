@@ -3,7 +3,7 @@
 // キャッシュの方針（stale-while-revalidate）:
 //   - 院の基本情報（スタッフ・コース→product 対応・ユニット数）は 1 時間
 //   - シフト＋予約は「本日から 7 日ごとのブロック」単位で 60 秒。期限切れでも前回分があれば
-//     即返して裏で取り直す。取得失敗時は前回分を stale として返す（60 秒は再試行しない）
+//     即返して裏で取り直す（前回分が 5 分より古ければ、待って取り直す）。取得失敗時は前回分を stale として返す（60 秒は再試行しない）
 import { readCache, writeCache, acquireLock, releaseLock } from './_store.js';
 import { apiGet, fetchAllPages } from './_threease.js';
 import { normalizeReservation, normalizeShift } from './_slots.js';
@@ -13,6 +13,7 @@ export const CLINIC_IDS = new Set(['192', '193']);
 const META_SECONDS = 60 * 60;
 const BLOCK_SECONDS = 60;
 const FAIL_SECONDS = 60;
+const LAST_MAX_AGE_MS = 5 * 60 * 1000; // 前回分をそのまま返してよい古さの上限
 export const BLOCK_DAYS = 7;
 export const MAX_BLOCK = 8; // 約2か月先まで
 
@@ -164,6 +165,17 @@ export async function getBlock(clinic, kIndex, { force = false } = {}) {
   if (fail && last) {
     recordUpstreamCall('courses', 'stale', 0);
     return { ...last, stale: true, refreshing: false, error: fail.error || '' };
+  }
+
+  // ブロックの範囲は毎日ずれるので、last が1週間前の分のことがある。古ければ待ってでも取り直す
+  if (last && Date.now() - Date.parse(last.fetchedAt) > LAST_MAX_AGE_MS) {
+    try {
+      const entry = await refreshBlock(clinic, range, k);
+      return { ...entry, stale: false, refreshing: false, error: '' };
+    } catch (err) {
+      recordUpstreamCall('courses', 'stale', 0);
+      return { ...last, stale: true, refreshing: false, error: err.message };
+    }
   }
 
   if (last) {
