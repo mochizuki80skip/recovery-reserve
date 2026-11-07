@@ -100,6 +100,7 @@ LINE のトークやリッチメニューの普通の URL は端末設定によ�
 | `LINE_TOKEN_RECOVERY_SUSONO` | 裾野長泉院（193・@579erouy）の同上 |
 | `LINE_SECRET_RECOVERY_MISHIMA` | 長泉三島院の Channel secret（Webhook の署名検証） |
 | `LINE_SECRET_RECOVERY_SUSONO` | 裾野長泉院の Channel secret |
+| `TASKS_ADMIN_PASSWORD` | 任意。友だち追加（新しい友だちだけ）を Google のタスク「リカバリー鍼灸院」に知らせる時のパスワード（sns-auto-post の `ADMIN_PASSWORD` と同じ値）。無ければ `ADMIN_PASSWORD` を使う。題名「未来店タグ 11/7 三島 2人」（`api/_follow_tasks.js`。Redis `recovery:follow_task:*`） |
 
 ローカルでは `.env.local` に書く（`dev-server.mjs` が読み込む）。Vercel では Settings → Environment Variables に設定。
 
