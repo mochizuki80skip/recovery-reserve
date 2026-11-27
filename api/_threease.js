@@ -1,7 +1,7 @@
 // Threease Pro（管理画面）が使っている API（非公式）へのアクセス。
 //   ログイン: POST /auth/sign_in { institute_code, staff_code, password }
 //             → レスポンスヘッダ access-token / token-type / client / expiry / uid を以後のリクエストに付ける
-//   トークンは Redis（無ければメモリ）に保存して使い回し、401 なら再ログインする。
+//   トークンは Redis（無ければメモリ）に保存して使い回し、関数のメモリにも持つ（期限内なら Redis を読まない）。401 なら Redis の最新→再ログインの順。
 //   リカバリーは2院（192 / 193）あるので、院IDは呼び出し側が /branches/{id}/... で指定する。
 import { cleanEnv, readCache, writeCache } from './_store.js';
 import { recordUpstreamCall } from './_cache-stats.js';
@@ -49,7 +49,7 @@ async function login() {
     const headers = Object.fromEntries(AUTH_KEYS.map((k) => [k, res.headers.get(k)]));
     const auth = { headers, activeBranch: String(body?.data?.active_branch || ''), loggedInAt: new Date().toISOString() };
     await writeCache(AUTH_KEY, auth);
-    return auth;
+    return remember(auth);
   })().finally(() => { loginInFlight = null; });
   return loginInFlight;
 }
@@ -57,6 +57,26 @@ async function login() {
 function isExpired(auth) {
   const exp = Number(auth?.headers?.expiry);
   return !exp || exp * 1000 < Date.now() + 60 * 1000;
+}
+const usable = (auth) => !!(auth && auth.headers && !isExpired(auth));
+
+// トークンは関数のメモリにも持ち、期限内なら Redis を読まない（Redis を読むのはメモリに無い時と 401 の時だけ）
+let memAuth = null;
+function remember(auth) { memAuth = auth; return auth; }
+
+async function getAuth() {
+  if (usable(memAuth)) return memAuth;
+  const cached = await readCache(AUTH_KEY);
+  if (usable(cached)) return remember(cached);
+  return login();
+}
+
+// 401 の時: 別の関数がトークンを入れ替えていれば Redis の新しい方を使い、同じなら再ログイン
+async function authAfter401(failed) {
+  memAuth = null;
+  const cached = await readCache(AUTH_KEY);
+  if (usable(cached) && cached.headers['access-token'] !== failed?.headers?.['access-token']) return remember(cached);
+  return login();
 }
 
 // 通信ログ用: Threease への実際の HTTP 呼び出しを 1 回ずつ数える（kind = api と api_<種類>）
@@ -67,9 +87,8 @@ function apiKind(path) {
   return 'api_other';
 }
 
-export async function apiGet(path, params, allowRelogin = true) {
-  let auth = await readCache(AUTH_KEY);
-  if (!auth || !auth.headers || isExpired(auth)) auth = await login();
+export async function apiGet(path, params, allowRelogin = true, _auth = null, _tries = 0) {
+  const auth = _auth || await getAuth();
   const url = new URL(`${BASE}${path}`);
   // 値が配列なら同じキーを繰り返す（customer_ids[]=1&customer_ids[]=2 …）
   Object.entries(params || {}).forEach(([k, v]) => {
@@ -88,9 +107,10 @@ export async function apiGet(path, params, allowRelogin = true) {
   const okStatus = res.status === 200 ? 'ok' : 'fail';
   recordUpstreamCall('api', okStatus, Date.now() - t0);
   recordUpstreamCall(apiKind(path), okStatus, Date.now() - t0);
-  if (res.status === 401 && allowRelogin) {
-    await login();
-    return apiGet(path, params, false);
+  if (res.status === 401 && allowRelogin && _tries < 2) {
+    // 1回目は Redis の最新を見る、それでも 401 なら再ログイン
+    const next = _tries === 0 ? await authAfter401(auth) : await login();
+    return apiGet(path, params, true, next, _tries + 1);
   }
   if (res.status !== 200) {
     const e = new Error(`Threease API エラー (HTTP ${res.status}) ${path}`);
@@ -100,7 +120,10 @@ export async function apiGet(path, params, allowRelogin = true) {
   }
   const rotated = res.headers.get('access-token');
   if (rotated && rotated !== auth.headers['access-token']) {
-    await writeCache(AUTH_KEY, { ...auth, headers: { ...auth.headers, 'access-token': rotated } });
+    // 入れ替わったトークンは今どおり Redis にも保存する（別の関数が古いトークンを使わないように）
+    const next = { ...auth, headers: { ...auth.headers, 'access-token': rotated } };
+    remember(next);
+    await writeCache(AUTH_KEY, next);
   }
   return res.json();
 }
