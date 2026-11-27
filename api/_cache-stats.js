@@ -90,8 +90,11 @@ function ymdJst(date) {
 }
 
 const STAT_TTL_SEC = 86400 * 7; // keep 7 days
+const STATS_ENABLED = false;
 
 export function recordUpstreamCall(kind, status, durationMs) {
+  // 2026-11-27 止めた：1日約7,700回の書き込みで、ミツカルと共用の Upstash（無料 月50万回）を使い切ったため。運営には使っていない
+  if (!STATS_ENABLED) return;
   // Fire and forget — don't await.
   const redis = getRedis();
   if (!redis) return;
@@ -111,6 +114,7 @@ export function recordUpstreamCall(kind, status, durationMs) {
 }
 
 export async function readDailyStats(daysBack = 3) {
+  if (!STATS_ENABLED) return null; // 記録を止めたので読まない（1回で約80回読むため）
   const redis = getRedis();
   if (!redis) return null;
   const now = new Date();
