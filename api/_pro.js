@@ -13,7 +13,6 @@ export const CLINIC_IDS = new Set(['192', '193']);
 const META_SECONDS = 60 * 60;
 const BLOCK_SECONDS = 60;
 const FAIL_SECONDS = 60;
-const LAST_SECONDS = 3 * 24 * 60 * 60; // 前回分（取得失敗時の控え）は3日で消す。範囲が毎日ずれるので古いキーが残り続けないように
 const LAST_MAX_AGE_MS = 5 * 60 * 1000; // 前回分をそのまま返してよい古さの上限
 export const BLOCK_DAYS = 7;
 export const MAX_BLOCK = 8; // 約2か月先まで
@@ -129,7 +128,7 @@ async function refreshBlock(clinic, range, k) {
     try {
       const entry = await timed('courses', () => fetchBlock(clinic, range));
       await writeCache(k.cache, entry, BLOCK_SECONDS);
-      await writeCache(k.last, entry, LAST_SECONDS);
+      await writeCache(k.last, entry);
       return entry;
     } catch (err) {
       await writeCache(k.fail, { at: new Date().toISOString(), error: err.message }, FAIL_SECONDS);

@@ -795,47 +795,47 @@
     setProgress(0);
     renderGrid();
 
-    // 7日分をまとめて1回で取る（日ごとに7回呼ぶと、サーバー側で同じ情報を7回読むため）
     let anyError = false;
-    const weekYmds = [];
+    const dayPromises = [];
     for (let i = 0; i < 7; i++) {
-      weekYmds.push({ ymd: jstYmdCompact(addDays(state.weekStart, i)), dashed: jstYmd(addDays(state.weekStart, i)) });
-    }
-    const markAllFailed = () => {
-      anyError = true;
-      for (const d of weekYmds) state.availability._failedDays.add(d.dashed);
-      renderGrid();
-    };
-    const url = `/api/availability?clinic=${state.clinic}&start=${weekYmds[0].ymd}&end=${weekYmds[6].ymd}${baseSuffix}`;
-    try {
-      const r = await fetch(url, { headers: { 'Accept': 'application/json' } });
-      if (state._availabilityFetchKey !== fetchKey) return;
-      if (!r.ok) {
-        markAllFailed();
-      } else {
-        const data = await r.json();
+      const ymd = jstYmdCompact(addDays(state.weekStart, i));
+      const ymdDashed = jstYmd(addDays(state.weekStart, i));
+      const url = `/api/availability?clinic=${state.clinic}&start=${ymd}&end=${ymd}${baseSuffix}`;
+      // 直近日から順に表示できるよう、後の日ほど発射を少し遅らせる。
+      // (7日同時発射より体感が良く、threease の瞬間負荷も少し軽くなる)
+      const stagger = i * 80;
+      dayPromises.push((async () => {
+        if (stagger > 0) await new Promise((res) => setTimeout(res, stagger));
         if (state._availabilityFetchKey !== fetchKey) return;
-        const failed = new Set(Array.isArray(data.failedDates) ? data.failedDates : []);
-        state.availability._dayResults[weekYmds[0].ymd] = data;
-        state.availability.available.push(...(data.available || []));
-        state.availability.axisAvailable.push(...(data.axisAvailable || []));
-        for (const d of weekYmds) {
-          if (failed.has(d.dashed)) {
+        try {
+          const r = await fetch(url, { headers: { 'Accept': 'application/json' } });
+          if (state._availabilityFetchKey !== fetchKey) return;
+          if (!r.ok) {
             anyError = true;
-            state.availability._failedDays.add(d.dashed);
-          } else {
-            state.availability._failedDays.delete(d.dashed);
-            state.availability._doneDays++;
+            state.availability._failedDays.add(ymdDashed);
+            renderGrid();
+            return;
           }
+          const data = await r.json();
+          if (state._availabilityFetchKey !== fetchKey) return;
+          state.availability._dayResults[ymd] = data;
+          state.availability.available.push(...(data.available || []));
+          state.availability.axisAvailable.push(...(data.axisAvailable || []));
+          state.availability._failedDays.delete(ymdDashed);
+          state.availability._doneDays++;
+          // Real progress: completed days / total days
+          setProgress((state.availability._doneDays / state.availability._totalDays) * 100);
+          renderGrid();
+        } catch (e) {
+          if (state._availabilityFetchKey !== fetchKey) return;
+          anyError = true;
+          state.availability._failedDays.add(ymdDashed);
+          renderGrid();
         }
-        setProgress((state.availability._doneDays / state.availability._totalDays) * 100);
-        renderGrid();
-      }
-    } catch (e) {
-      if (state._availabilityFetchKey !== fetchKey) return;
-      markAllFailed();
+      })());
     }
 
+    await Promise.all(dayPromises);
     if (state._availabilityFetchKey !== fetchKey) return;
     if (anyError) {
       // 部分失敗・全失敗どちらも state.availability は残し、失敗日は "?" として

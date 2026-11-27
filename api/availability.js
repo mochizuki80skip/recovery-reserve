@@ -20,8 +20,11 @@ export function resolveCourse(meta, courseId, durationParam) {
   return { productId: item ? item.productId : null, minutes, known: !!item };
 }
 
-// 1日分を計算する本体。院の基本情報・ブロック・手動ブロックは呼び出し側が読んで渡す
-function computeWithData(date, meta, block, busy, courseId, durationParam) {
+// 1日分を計算（recheck からも使う）
+export async function computeForDate(clinic, date, courseId, durationParam, { force = false } = {}) {
+  const k = blockIndexFor(date);
+  if (k < 0 || k > MAX_BLOCK) return { available: [], axis: [], fetchedAt: null, stale: false, refreshing: false, error: '', skipped: true };
+  const [meta, block, busy] = await Promise.all([getBranchMeta(clinic), getBlock(clinic, k, { force }), getBusy(clinic)]);
   const { productId, minutes } = resolveCourse(meta, courseId, durationParam);
   const day = computeDay({
     date,
@@ -34,34 +37,6 @@ function computeWithData(date, meta, block, busy, courseId, durationParam) {
     manual: busy[date] || {}, // 手動ブロック（管理画面で塞いだ枠）
   });
   return { ...day, minutes, productId, fetchedAt: block.fetchedAt, stale: block.stale, refreshing: block.refreshing, error: block.error };
-}
-
-const SKIPPED = () => ({ available: [], axis: [], fetchedAt: null, stale: false, refreshing: false, error: '', skipped: true });
-
-// 1日分を計算（recheck からも使う）
-export async function computeForDate(clinic, date, courseId, durationParam, { force = false } = {}) {
-  const k = blockIndexFor(date);
-  if (k < 0 || k > MAX_BLOCK) return SKIPPED();
-  const [meta, block, busy] = await Promise.all([getBranchMeta(clinic), getBlock(clinic, k, { force }), getBusy(clinic)]);
-  return computeWithData(date, meta, block, busy, courseId, durationParam);
-}
-
-// 複数日をまとめて計算。院の基本情報・手動ブロックは1回、7日ブロックは必要な分を1回ずつだけ読む
-export async function computeForDates(clinic, dates, courseId, durationParam) {
-  const ks = dates.map(blockIndexFor);
-  const needed = [...new Set(ks.filter((k) => k >= 0 && k <= MAX_BLOCK))];
-  if (!needed.length) return dates.map(SKIPPED);
-  // ブロックの取得失敗はその日だけ「失敗」にする（日ごとに呼んでいた頃と同じく、取れた日は表示できるように）
-  const settled = needed.map((k) => getBlock(clinic, k).then((b) => ({ b }), (err) => ({ err })));
-  const [meta, busy, ...blocks] = await Promise.all([getBranchMeta(clinic), getBusy(clinic), ...settled]);
-  if (blocks.every((x) => x.err)) throw blocks[0].err;
-  const byK = new Map(needed.map((k, i) => [k, blocks[i]]));
-  return dates.map((date, i) => {
-    const got = byK.get(ks[i]);
-    if (!got) return SKIPPED();
-    if (got.err) return { ...SKIPPED(), skipped: false, failed: true, error: got.err.message };
-    return computeWithData(date, meta, got.b, busy, courseId, durationParam);
-  });
 }
 
 export default async function handler(req, res) {
@@ -86,17 +61,15 @@ export default async function handler(req, res) {
 
   try {
     const dates = Array.from({ length: nDays }, (_, i) => addDaysYmd(startD, i));
-    const results = await computeForDates(clinic, dates, courseId, duration);
+    const results = await Promise.all(dates.map((d) => computeForDate(clinic, d, courseId, duration)));
 
     const available = [];
     const axisAvailable = [];
     const detail = {};
     let fetchedAt = null; let stale = false; let refreshing = false; let error = '';
     let minutes = duration; let productId = null;
-    const failedDates = [];
     results.forEach((r, i) => {
       const date = dates[i];
-      if (r.failed) { failedDates.push(date); error = r.error || error; return; }
       for (const t of r.available) available.push({ date, iso: toIso(date, t) });
       for (const t of r.axis) axisAvailable.push({ date, iso: toIso(date, t) });
       if (r.fetchedAt) fetchedAt = r.fetchedAt;
@@ -121,11 +94,10 @@ export default async function handler(req, res) {
       _productId: productId,
       fetchedAt, stale, refreshing,
     };
-    if (failedDates.length) payload.failedDates = failedDates; // 取れなかった日（画面では「?」にする）
     if (debug) { payload._detail = detail; payload._error = error; }
 
     // サーバー側で 60 秒キャッシュ＋裏更新しているので、ブラウザ/Edge のキャッシュは短めに
-    res.setHeader('Cache-Control', (debug || failedDates.length) ? 'no-store' : 'public, max-age=30, s-maxage=30, stale-while-revalidate=120');
+    res.setHeader('Cache-Control', debug ? 'no-store' : 'public, max-age=30, s-maxage=30, stale-while-revalidate=120');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     return res.status(200).json(payload);
   } catch (err) {
