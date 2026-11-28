@@ -111,7 +111,7 @@ export function validatePromo(p) {
   if (typeof p.customFieldLabel === 'string' && p.customFieldLabel.length > 60) {
     return 'customFieldLabel must be 60 characters or fewer';
   }
-  if (p.endDate != null && p.endDate !== '' && !(typeof p.endDate === 'string' && /^d{4}-d{2}-d{2}$/.test(p.endDate))) {
+  if (p.endDate != null && p.endDate !== '' && !(typeof p.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.endDate))) {
     return 'endDate must be YYYY-MM-DD';
   }
   if (p.customFieldPlaceholder != null && typeof p.customFieldPlaceholder !== 'string') {
@@ -182,7 +182,7 @@ export function normalizePromo(p) {
     customFieldRequired,
     customFieldPlaceholder,
     // 受付の最終日（日本時間・この日まで有効）。空なら期限なし。過ぎると /api/promos は expired を返し、URL を開いても終了の案内だけ出す
-    endDate: typeof p.endDate === 'string' && /^d{4}-d{2}-d{2}$/.test(p.endDate) ? p.endDate : '',
+    endDate: typeof p.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.endDate) ? p.endDate : '',
     updatedAt: new Date().toISOString(),
   };
 }
