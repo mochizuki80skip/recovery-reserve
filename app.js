@@ -105,6 +105,22 @@
     } catch { return null; }
   }
 
+  // キャンペーンの受付の最終日を過ぎた URL：予約の画面は出さず、終了の案内だけ出す
+  function showPromoEnded(endDate) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endDate || '');
+    const dateText = m ? `${Number(m[2])}月${Number(m[3])}日` : '';
+    document.querySelectorAll('.tabs, main.wizard').forEach((el) => { el.hidden = true; el.style.display = 'none'; });
+    if (document.querySelector('.promo-ended')) return;
+    const box = document.createElement('section');
+    box.className = 'promo-ended';
+    box.innerHTML = `<h2>このキャンペーンは終了しました</h2>
+      <p>${dateText ? `受付は ${dateText}までで終了しています。` : '受付は終了しています。'}</p>
+      <p>通常のご予約は、こちらからどうぞ。</p>
+      <a class="promo-ended-btn" href="${location.origin}/">通常のご予約へ</a>`;
+    const top = document.querySelector('.topbar');
+    if (top) top.insertAdjacentElement('afterend', box); else document.body.prepend(box);
+  }
+
   async function fetchPromoMenus() {
     if (!state.promoCode) return;
     try {
@@ -113,6 +129,7 @@
       });
       if (!r.ok) return;
       const data = await r.json();
+      if (data.expired) { showPromoEnded(data.endDate); return; }
       state.promoMenus = Array.isArray(data.menus) ? data.menus : [];
       // If user has already reached step 2, refresh the course list display
       if (state.firstTime !== null) renderCourses();

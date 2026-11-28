@@ -2078,6 +2078,11 @@
       const lineUrl = location.origin + '/#promo=' + encodeURIComponent(p.code);
       const liffId = cust.liffId || '';
       const chips = [];
+      if (p.endDate) {
+        const ended = p.endDate < new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+        const md = `${Number(p.endDate.slice(5, 7))}/${Number(p.endDate.slice(8, 10))}`;
+        chips.push(`<span class="tag">${ended ? `⏹ ${md} で終了` : `⏰ ${md} まで`}</span>`);
+      }
       if (p.autoOpen) chips.push(`<span class="tag tag-auto">⚡ 自動進行</span>`);
       if (p.useNewCustomerLine) chips.push(`<span class="tag">💬 初回は新規集客用LINEへ</span>`);
       if (p.customFieldLabel) {
@@ -2215,6 +2220,7 @@
       $('f-cf-label').value = p.customFieldLabel || '';
       $('f-cf-required').checked = !!p.customFieldRequired;
       $('f-cf-placeholder').value = p.customFieldPlaceholder || '';
+      $('f-endDate').value = p.endDate || '';
       setKind(detectKind(p));
       refreshTargetCourseOptions(p.targetCourseId || null);
       $('f-code').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2253,6 +2259,7 @@
       customFieldLabel: cfLabel,
       customFieldRequired: cfLabel ? $('f-cf-required').checked : false,
       customFieldPlaceholder: cfLabel ? $('f-cf-placeholder').value.trim() : '',
+      endDate: $('f-endDate').value || '',
     };
     $('form-error').hidden = true;
     $('form-info').hidden = true;

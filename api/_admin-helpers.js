@@ -111,6 +111,9 @@ export function validatePromo(p) {
   if (typeof p.customFieldLabel === 'string' && p.customFieldLabel.length > 60) {
     return 'customFieldLabel must be 60 characters or fewer';
   }
+  if (p.endDate != null && p.endDate !== '' && !(typeof p.endDate === 'string' && /^d{4}-d{2}-d{2}$/.test(p.endDate))) {
+    return 'endDate must be YYYY-MM-DD';
+  }
   if (p.customFieldPlaceholder != null && typeof p.customFieldPlaceholder !== 'string') {
     return 'customFieldPlaceholder must be a string';
   }
@@ -128,6 +131,16 @@ export function isShortcutShape(p) {
   const hasDesc = typeof p.description === 'string' && p.description.trim() !== '';
   const hasPrice = typeof p.price === 'number';
   return !hasName && !hasDesc && !hasPrice;
+}
+
+// 日本時間の今日（YYYY-MM-DD）
+export function todayJstYmd() {
+  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+// 受付の最終日を過ぎたか（endDate はその日の終わりまで有効）
+export function isPromoExpired(p, today = todayJstYmd()) {
+  return !!(p && typeof p.endDate === 'string' && p.endDate && p.endDate < today);
 }
 
 export function normalizePromo(p) {
@@ -168,6 +181,8 @@ export function normalizePromo(p) {
     customFieldLabel,
     customFieldRequired,
     customFieldPlaceholder,
+    // 受付の最終日（日本時間・この日まで有効）。空なら期限なし。過ぎると /api/promos は expired を返し、URL を開いても終了の案内だけ出す
+    endDate: typeof p.endDate === 'string' && /^d{4}-d{2}-d{2}$/.test(p.endDate) ? p.endDate : '',
     updatedAt: new Date().toISOString(),
   };
 }

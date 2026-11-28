@@ -1,7 +1,7 @@
 // Public read-only endpoint: returns the promo menus for a given code.
 // If the code does not match any active promo, returns empty.
 
-import { listPromos, isStorageUnconfiguredError, isShortcutShape } from './_admin-helpers.js';
+import { listPromos, isStorageUnconfiguredError, isShortcutShape, isPromoExpired } from './_admin-helpers.js';
 
 export default async function handler(req, res) {
   const code = String(req.query.code || '').trim();
@@ -13,7 +13,14 @@ export default async function handler(req, res) {
 
   try {
     const all = await listPromos();
-    const matched = all.filter((p) => p.code === code);
+    const found = all.filter((p) => p.code === code);
+    // 受付の最終日を過ぎたものは出さない。全部過ぎていたら expired を返す（画面は終了の案内だけ出す）
+    const matched = found.filter((p) => !isPromoExpired(p));
+    if (found.length && !matched.length) {
+      res.setHeader('Cache-Control', 's-maxage=60');
+      const endDate = found.map((p) => p.endDate || '').sort().pop();
+      return res.status(200).json({ menus: [], expired: true, endDate });
+    }
     const menus = matched.map((p) => {
       // shortcut 形の promo は保存時の autoOpen 値に関わらず常に true として扱う
       const effectiveAutoOpen = isShortcutShape(p) ? true : !!p.autoOpen;
